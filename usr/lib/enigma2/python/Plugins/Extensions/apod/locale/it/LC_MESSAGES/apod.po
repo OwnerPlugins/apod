@@ -18,10 +18,10 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
 msgid "APOD Plugin Settings"
-msgstr "Impostazioni del plug-in APOD"
+msgstr "Impostazioni del plugin APD"
 
 msgid "Cancel"
-msgstr "Cancellare"
+msgstr "Annulla"
 
 msgid "Error building list"
 msgstr "Errore durante la creazione dell'elenco"
@@ -48,16 +48,16 @@ msgid "Found"
 msgstr "Trovato"
 
 msgid "Found {} entries"
-msgstr "Trovate {} voci"
+msgstr "Trovato {} voci"
 
 msgid "Invalid API Key! Please configure a valid NASA API key."
 msgstr "Chiave API non valida! Configura una chiave API NASA valida."
 
 msgid "Loading Astronomy Picture of the Day..."
-msgstr "Caricamento dell'immagine astronomica del giorno..."
+msgstr "Caricamento dell'Immagine Astronomica del Giorno..."
 
 msgid "Loading fresh APOD data..."
-msgstr "Caricamento nuovi dati APOD..."
+msgstr "Caricamento dati APOD aggiornati..."
 
 msgid "Loading..."
 msgstr "Caricamento..."
@@ -84,34 +84,34 @@ msgid "Search results: {}"
 msgstr "Risultati della ricerca: {}"
 
 msgid "Search..."
-msgstr "Ricerca..."
+msgstr "Cerca..."
 
 msgid "Sort order:"
-msgstr "Ordinamento:"
+msgstr "Ordine di ordinamento:"
 
-#~ msgid "Error displaying image"
-#~ msgstr "Errore nella visualizzazione dell'immagine"
+msgid "Error displaying image"
+msgstr "Errore durante la visualizzazione dell'immagine"
 
-#~ msgid "Failed to download image"
-#~ msgstr "Impossibile scaricare l'immagine"
+msgid "Failed to download image"
+msgstr "Impossibile scaricare l'immagine"
 
-#~ msgid "Failed to load image."
-#~ msgstr "Impossibile caricare l'immagine."
+msgid "Failed to load image."
+msgstr "Impossibile caricare l'immagine."
 
-#~ msgid "Image not available"
-#~ msgstr "Immagine non disponibile"
+msgid "Image not available"
+msgstr "Immagine non disponibile"
 
-#~ msgid "Loading image..."
-#~ msgstr "Caricamento immagine..."
+msgid "Loading image..."
+msgstr "Caricamento immagine in corso..."
 
-#~ msgid "No image URL available"
-#~ msgstr "Nessun URL immagine disponibile"
+msgid "No image URL available"
+msgstr "Nessun URL immagine trovato"
 
-#~ msgid "Press OK to play video"
-#~ msgstr "Premere OK per riprodurre il video"
+msgid "Press OK to play video"
+msgstr "Premere OK per riprodurre il video"
 
-#~ msgid "Unsupported video URL"
-#~ msgstr "URL del video non supportato"
+msgid "Unsupported video URL"
+msgstr "URL video non supportato"
 
-#~ msgid "Video playback failed"
-#~ msgstr "La riproduzione del video non è riuscita"
+msgid "Video playback failed"
+msgstr "Riproduzione video non riuscita"

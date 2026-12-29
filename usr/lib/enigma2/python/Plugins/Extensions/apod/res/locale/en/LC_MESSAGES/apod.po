@@ -24,41 +24,26 @@ msgstr ""
 
 #, fuzzy
 msgid "Error building list"
-msgstr ""
-"\n"
-"\n"
-"Error downloading updates!"
+msgstr "Error downloading updates!"
 
 #, fuzzy
 msgid "Error displaying image"
-msgstr ""
-"\n"
-"\n"
-"Error downloading updates!"
+msgstr "Error downloading updates!"
 
 #, fuzzy
 msgid "Error downloading image: {}"
-msgstr ""
-"\n"
-"\n"
-"Error downloading updates!"
+msgstr "Error downloading updates!"
 
 #, fuzzy
 msgid "Error loading data"
-msgstr ""
-"\n"
-"\n"
-"Error downloading updates!"
+msgstr "Error downloading updates!"
 
 msgid "Error loading data. Try later."
 msgstr ""
 
 #, fuzzy
 msgid "Failed to download image"
-msgstr ""
-"\n"
-"\n"
-"Error downloading updates!"
+msgstr "Error downloading updates!"
 
 msgid "Failed to fetch image: HTTP {}"
 msgstr ""

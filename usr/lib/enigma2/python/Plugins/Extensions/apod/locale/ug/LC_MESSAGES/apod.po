@@ -47,7 +47,7 @@ msgid "Found"
 msgstr "تېپىلدى"
 
 msgid "Found {} entries"
-msgstr "تېپىلدى"
+msgstr ""
 
 msgid "Invalid API Key! Please configure a valid NASA API key."
 msgstr "ئىناۋەتسىز API ئاچقۇچى! ئىناۋەتلىك NASA API ئاچقۇچىنى سەپلەڭ."

@@ -78,7 +78,7 @@ msgid "Recent (date range)"
 msgstr "Recente (período)"
 
 msgid "Save"
-msgstr "Salvar"
+msgstr "Guardar"
 
 msgid "Search results: {}"
 msgstr "Resultados da pesquisa: {}"

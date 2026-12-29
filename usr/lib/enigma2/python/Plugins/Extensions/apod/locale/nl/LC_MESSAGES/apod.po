@@ -78,7 +78,7 @@ msgid "Recent (date range)"
 msgstr "Recent (datumbereik)"
 
 msgid "Save"
-msgstr "Redden"
+msgstr "Opslaan"
 
 msgid "Search results: {}"
 msgstr "Zoekresultaten: {}"
