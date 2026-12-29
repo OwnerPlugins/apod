@@ -109,9 +109,16 @@ if [ "$OSTYPE" = "OE" ]; then
         install_pkg "$pkg"
     done
     
-    # Install youtube-dl based on Python version
+    # YouTube videos: yt-dlp on Python 3, youtube-dl only on old Python 2 images.
+    # The package is python3-yt-dlp on OpenATV and python3-youtube-dlp on OpenPLi.
     if [ "$PYTHON" = "PY3" ]; then
-        install_pkg "python3-youtube-dl" || install_pkg "yt-dlp"
+        ytdlp_ok() {
+            python3 -c "import yt_dlp" >/dev/null 2>&1
+        }
+        for pkg in python3-yt-dlp python3-youtube-dlp; do
+            ytdlp_ok || install_pkg "$pkg"
+        done
+        ytdlp_ok || echo "WARNING: yt-dlp could not be installed: YouTube videos will not play"
     else
         install_pkg "python-youtube-dl"
     fi
