@@ -1,8 +1,8 @@
 #!/bin/bash
 ## setup command=wget -q --no-check-certificate https://raw.githubusercontent.com/Belfagor2005/apod/main/installer.sh -O - | /bin/sh
 
-version='2.3'
-changelog='Fixed flickering on OpenPLi: opaque backgrounds already in the right size'
+version='2.4'
+changelog='- New NASA service: pictures are back, no API key needed\n- Popup when a new version is available\n- Removed duplicate pictures'
 TMPPATH=/tmp/apod-install
 FILEPATH=/tmp/apod-main.tar.gz
 

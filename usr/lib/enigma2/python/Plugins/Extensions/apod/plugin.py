@@ -4,15 +4,10 @@
 import logging
 from json import dump as json_dump, load as json_load
 from os import listdir, makedirs, remove
-from os.path import basename, exists, getmtime, getsize, join, splitext, realpath
+from os.path import exists, join
 from re import search
-from shutil import copyfileobj
-from urllib.parse import urlparse
-from datetime import date, timedelta, datetime
-import requests
 from twisted.internet import reactor, threads
-from twisted.web.client import downloadPage
-from enigma import eServiceReference, eTimer, getDesktop
+from enigma import ePicLoad, eServiceReference, getDesktop
 from Components.ActionMap import HelpableActionMap
 from Components.ConfigList import ConfigListScreen
 from Components.Label import Label
@@ -21,7 +16,6 @@ from Components.Sources.List import List
 from Components.config import (
     ConfigSelection,
     ConfigSubsection,
-    ConfigText,
     config,
     getConfigListEntry
 )
@@ -31,12 +25,12 @@ from Screens.MessageBox import MessageBox
 from Screens.Screen import Screen
 from Screens.VirtualKeyBoard import VirtualKeyBoard
 from Plugins.Plugin import PluginDescriptor
-from Tools.Directories import fileExists
 from Tools.LoadPixmap import LoadPixmap
 
 from .google_translate import trans
 from . import _, __version__
-from .res.lib.apod_utility import parse_apod
+from .updater import UpdateNotifier
+from . import nasa
 """
 #########################################################
 #                                                       #
@@ -61,7 +55,6 @@ from .res.lib.apod_utility import parse_apod
 #  - Animated GIF support                               #
 #  - YouTube video playback                             #
 #  - Smart cache management                             #
-#  - API key file management                            #
 #                                                       #
 #  Usage of this code without proper attribution        #
 #  is strictly prohibited.                              #
@@ -72,53 +65,6 @@ from .res.lib.apod_utility import parse_apod
 __author__ = "Lululla"
 
 screen_width = getDesktop(0).size().width()
-"""
----
-
-### **How to Use the NASA API Key for the APOD Plugin**
-#### **1. Obtain the NASA API Key**
-To access the Astronomy Picture of the Day (APOD) data from NASA, you need a valid API key.
-
-* Visit the NASA API registration page:
-    https://api.nasa.gov/`
-
-* After completing the registration, you will receive a unique API key that grants access to the data.
----
-
-#### **2. Adding the API Key to Your System**
-Once you have the API key, store it securely on your system.
-
-##### **Method 1: Create a file for the API Key**
-Run this command in your terminal to create the file:
-
-```bash
-echo "YOUR_NASA_API_KEY" > /etc/apod_api_key
-```
-
-Set proper permissions so only the owner can read/write:
-
-```bash
-chmod 600 /etc/apod_api_key
-```
-
-Make sure the file is accessible and secure.
-
----
-
-#### **3. Restart the System to Apply Changes**
-After saving the API key, restart the plugin or GUI so the key can be loaded correctly.
-
----
-
-#### **4. Troubleshooting**
-* **Invalid API Key Error**: Check the contents of your key file and ensure the key is copied exactly as provided.
-* **Permission Issues**: Ensure the key file has the correct permissions (`chmod 600`).
-* **Missing File**: Make sure the key exists in one of the expected paths.
----
-Once done, the plugin should be able to access NASA's APOD data and display the Astronomy Picture of the Day properly. ✨
----
-
-"""
 title_plug = 'Picture of The Day - Nasa %s by %s' % (__version__, __author__)
 plugin_path = '/usr/lib/enigma2/python/Plugins/Extensions/apod'
 CACHE_DIR = "/tmp/apod_cache/"
@@ -132,9 +78,6 @@ TMP_IMG_GIF = join(CACHE_DIR, "apod.gif")
 TMP_LOG = join(CACHE_DIR, "apod_debug.log")
 TMP_JSON = join(CACHE_DIR, "apod_response.json")
 DEFAULT_IMAGE = join(plugin_path, "res/icons/default_apod_image.jpg")
-api_key_file = '/etc/apod_api_key'
-api_key_file2 = '/etc/enigma2/apod_api_key'
-today = date.today()
 logger = logging.getLogger(title_plug)
 
 
@@ -156,7 +99,6 @@ init_logging()
 
 # === Config initialization ===
 config.plugins.apod = ConfigSubsection()
-config.plugins.apod.api_key = ConfigText(default="DEMO_KEY", fixed_size=False)
 config.plugins.apod.count = ConfigSelection(
     default="50",
     choices=[(str(x), str(x)) for x in range(50, 1050, 50)]
@@ -176,271 +118,6 @@ config.plugins.apod.fetch_mode = ConfigSelection(
         ("recent", _("Recent (date range)"))
     ]
 )
-try:
-    config.plugins.apod.api_key.load()
-except Exception as e:
-    logger.exception("Failed to load API key from config: " + str(e))
-
-
-"""
-APOD - Astronomy Picture of the Day Plugin
-Security and Download Improvements
-"""
-
-
-class SecurityError(Exception):
-    """Exception raised for security-related errors"""
-    pass
-
-
-class DownloadError(Exception):
-    """Exception raised for download-related errors"""
-    pass
-
-
-class APIError(Exception):
-    """Exception raised for API-related errors"""
-    pass
-
-
-class SecurityManager:
-    @staticmethod
-    def validate_url(url):
-        """Validate URL to prevent SSRF attacks"""
-        try:
-            parsed = urlparse(url)
-            if parsed.scheme not in ['http', 'https']:
-                return False
-
-            # Allow only NASA domains and known CDNs
-            allowed_domains = [
-                'apod.nasa.gov',
-                'api.nasa.gov',
-                'www.nasa.gov',
-                'images-assets.nasa.gov',
-                'youtube.com',
-                'youtu.be'
-            ]
-
-            domain = parsed.netloc.lower()
-            if not any(allowed in domain for allowed in allowed_domains):
-                logger.warning(
-                    "Blocked unauthorized domain: {}".format(domain))
-                return False
-
-            return True
-        except Exception:
-            return False
-
-    @staticmethod
-    def sanitize_filename(filename):
-        """Sanitize filenames to prevent path traversal"""
-        from re import sub
-        # Remove path components and special characters
-        filename = sub(r'[^\w\-_.]', '_', filename)
-        filename = filename.replace('..', '_')
-        return filename[:255]
-
-    @staticmethod
-    def verify_file_integrity(file_path, expected_size=None):
-        """Verify downloaded file integrity"""
-        try:
-            if not exists(file_path):
-                return False
-
-            file_size = getsize(file_path)
-            if expected_size and abs(
-                    file_size - expected_size) > 1024:  # 1KB tolerance
-                logger.warning(
-                    "File size mismatch: " +
-                    str(file_size) +
-                    " vs " +
-                    str(expected_size))
-                return False
-
-            # Basic file type verification for images
-            if file_path.lower().endswith(('.jpg', '.jpeg', '.png', '.gif')):
-                with open(file_path, 'rb') as f:
-                    header = f.read(12)
-
-                    # Check for valid image headers
-                    if header.startswith(b'\xff\xd8\xff'):  # JPEG
-                        return True
-                    elif header.startswith(b'\x89PNG\r\n\x1a\n'):  # PNG
-                        return True
-                    elif header.startswith(b'GIF8'):  # GIF
-                        return True
-                    else:
-                        logger.warning("Invalid image file header")
-                        return False
-
-            return True
-
-        except Exception as e:
-            logger.error("File integrity check failed: " + str(e))
-            return False
-
-
-# === Apikey initialization ===
-class APIKeyManager:
-    @staticmethod
-    def is_valid_api_key(key):
-        """Check if API key is valid format"""
-        if not key or key == "DEMO_KEY":
-            return False
-        clean_key = key.strip()
-        return len(clean_key) == 40
-
-    @staticmethod
-    def load_apikey_from_file():
-        possible_paths = [
-            api_key_file,
-            api_key_file2,
-            join(plugin_path, 'apod_api_key'),
-        ]
-
-        for key_file in possible_paths:
-            try:
-                if exists(key_file):
-                    with open(key_file, 'r') as f:
-                        key = f.read().strip()
-                        logger.info(
-                            "Found API key file at: {}".format(key_file))
-                        logger.info("Key length: {}".format(len(key)))
-
-                        if APIKeyManager.is_valid_api_key(key):
-                            config.plugins.apod.api_key.value = key
-                            config.plugins.apod.api_key.save()
-                            logger.info("Valid API key loaded successfully")
-                            return True
-                        else:
-                            logger.warning("Invalid API key format")
-            except Exception as e:
-                logger.error("Error reading API key file: {}".format(e))
-
-        return False
-
-
-class SecureAPIClient:
-    def __init__(self):
-        self.session = requests.Session()
-        # Configure secure TLS settings
-        self.session.verify = True  # Enable certificate verification
-        self.timeout = 15
-
-    def safe_api_request(self, url, params=None):
-        """Make API request with security measures"""
-        if not SecurityManager.validate_url(url):
-            raise SecurityError("Invalid URL")
-
-        try:
-            response = self.session.get(
-                url,
-                params=params,
-                timeout=self.timeout,
-                headers={
-                    'User-Agent': 'APOD-Plugin/1.6',
-                    'Accept': 'application/json'
-                }
-            )
-
-            if response.status_code != 200:
-                logger.error(
-                    "API request failed: {}".format(
-                        response.status_code))
-                raise APIError(
-                    "API request failed with status code: {}".format(
-                        response.status_code))
-
-            # Validate JSON response
-            data = response.json()
-            if not isinstance(data, (list, dict)):
-                raise APIError("Invalid API response format")
-
-            return data
-
-        except requests.exceptions.SSLError as e:
-            logger.error("SSL error: {}".format(e))
-            raise SecurityError("SSL verification failed: {}".format(e))
-
-        except requests.exceptions.Timeout:
-            logger.error("API request timeout")
-            raise DownloadError("Request timeout")
-
-        except requests.exceptions.ConnectionError:
-            logger.error("Connection error")
-            raise DownloadError("Connection failed")
-
-        except ValueError as e:
-            logger.error("Invalid JSON response: {}".format(e))
-            raise APIError("Invalid API response: {}".format(e))
-
-        except Exception as e:
-            logger.error("Unexpected error: {}".format(e))
-            raise APIError("Unexpected error during API request: {}".format(e))
-
-
-class SecureCacheManager:
-    def __init__(self):
-        self.cache_dir = CACHE_DIR
-        self.max_cache_size = 100 * 1024 * 1024  # 100MB
-        self.cleanup_interval = 24 * 60 * 60  # 24 hours
-
-    def secure_cache_path(self, filename):
-        """Ensure cached files stay within cache directory"""
-        safe_name = SecurityManager.sanitize_filename(filename)
-        full_path = realpath(join(self.cache_dir, safe_name))
-        if not full_path.startswith(realpath(self.cache_dir)):
-            raise SecurityError("Path traversal detected")
-
-        return full_path
-
-    def cleanup_old_files(self):
-        """Remove old files while respecting cache limits"""
-        try:
-            files = []
-            total_size = 0
-
-            for f in listdir(self.cache_dir):
-                if f in ['apod_debug.log', 'apod_response.json']:
-                    continue  # Keep log files
-
-                path = self.secure_cache_path(f)
-                if exists(path):
-                    mtime = getmtime(path)
-                    size = getsize(path)
-                    files.append((path, mtime, size))
-                    total_size += size
-
-            # Sort by modification time (oldest first)
-            files.sort(key=lambda x: x[1])
-
-            # Remove files until under limit
-            while total_size > self.max_cache_size and files:
-                oldest_path, _, size = files.pop(0)
-                try:
-                    remove(oldest_path)
-                    total_size -= size
-                    logger.info("Cleaned cache file: " + basename(oldest_path))
-                except Exception as e:
-                    logger.error(
-                        "Failed to remove " +
-                        str(oldest_path) +
-                        ": " +
-                        str(e))
-
-        except Exception as e:
-            logger.error("Cache cleanup failed: " + str(e))
-
-    def clear_sensitive_data(self):
-        """Clear potentially sensitive data"""
-        sensitive_patterns = ['apod_api_key', 'user_data']
-        for f in listdir(self.cache_dir):
-            if any(pattern in f for pattern in sensitive_patterns):
-                try:
-                    remove(join(self.cache_dir, f))
-                except BaseException:
-                    pass
 
 
 class APODConfigScreen(ConfigListScreen, Screen):
@@ -448,7 +125,7 @@ class APODConfigScreen(ConfigListScreen, Screen):
     if screen_width == 2560:
         skin = """
         <screen name="APODConfigScreen" position="center,center" size="2560,1440" title="APOD Plugin Settings" flags="wfNoBorder">
-            <ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/back_2560x1440.jpg" position="0,0" size="2560,1440" alphatest="off" zPosition="-1" />
+            <ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/back.png" position="0,0" size="2560,1440" alphatest="off" scale="1" zPosition="-1" />
             <widget name="config" position="100,200" size="2360,1000" itemHeight="90" scrollbarMode="showOnDemand" />
             <widget name="key_green" position="500,1240" size="500,100" font="Regular;60" halign="center" valign="center" backgroundColor="#008000" />
             <widget name="key_red" position="1400,1240" size="500,100" font="Regular;60" halign="center" valign="center" backgroundColor="#FF0000" />
@@ -466,7 +143,7 @@ class APODConfigScreen(ConfigListScreen, Screen):
     else:  # HD 1280x720
         skin = """
         <screen name="APODConfigScreen" position="center,center" size="1280,720" title="APOD Plugin Settings" flags="wfNoBorder">
-            <ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/back_1280x720.jpg" position="0,0" size="1280,720" alphatest="off" zPosition="-1" />
+            <ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/back.png" position="0,0" size="1280,720" alphatest="off" scale="1" zPosition="-1" />
             <widget name="config" position="50,100" size="1180,500" itemHeight="45" scrollbarMode="showOnDemand" />
             <widget name="key_green" position="250,620" size="250,50" font="Regular;30" halign="center" valign="center" backgroundColor="#008000" />
             <widget name="key_red" position="700,620" size="250,50" font="Regular;30" halign="center" valign="center" backgroundColor="#FF0000" />
@@ -483,9 +160,6 @@ class APODConfigScreen(ConfigListScreen, Screen):
 
         self.list = [
             getConfigListEntry(
-                _("NASA API Key:"),
-                config.plugins.apod.api_key),
-            getConfigListEntry(
                 _("Number of APODs to fetch:"),
                 config.plugins.apod.count),
             getConfigListEntry(
@@ -494,7 +168,10 @@ class APODConfigScreen(ConfigListScreen, Screen):
             # nuova
             getConfigListEntry(
                 _("Sort order:"),
-                config.plugins.apod.sort_order)
+                config.plugins.apod.sort_order),
+            getConfigListEntry(
+                _("Notify new versions:"),
+                config.plugins.apod_update.notify)
         ]
         ConfigListScreen.__init__(self, self.list)
 
@@ -508,16 +185,6 @@ class APODConfigScreen(ConfigListScreen, Screen):
             }, -1)
 
     def keySave(self):
-        """Save configuration to both Enigma2 config and API key file"""
-        try:
-            api_key = config.plugins.apod.api_key.value
-            if api_key and len(api_key) == 40 and api_key != "DEMO_KEY":
-                with open(api_key_file, 'w') as f:
-                    f.write(api_key)
-                logger.info("API key saved to file")
-        except Exception as e:
-            logger.exception("Failed to save API key to file: {}".format(e))
-
         for x in self["config"].list:
             x[1].save()
 
@@ -529,7 +196,46 @@ class APODConfigScreen(ConfigListScreen, Screen):
         self.close(False)
 
 
-class SplashScreen(Screen):
+class PictureMixin(object):
+    """Show a downloaded file in the "image" widget"""
+
+    def show_picture(self, path):
+        widget = self["image"].instance
+        if widget is None:
+            return False
+        try:
+            pixmap = None
+            if not path.endswith(".gif"):
+                pixmap = LoadPixmap(path)
+            if pixmap is None:
+                return self._decode(path)
+            widget.setPixmap(pixmap)
+            self["image"].show()
+            return True
+        except Exception as e:
+            logger.exception("Display error: {}".format(e))
+            return False
+
+    def _decode(self, path):
+        """Second way, for the formats that LoadPixmap does not know"""
+        size = self["image"].instance.size()
+        self.picload = ePicLoad()
+        try:
+            self.picload.PictureData.get().append(self._decoded)
+        except AttributeError:
+            self.picload_conn = self.picload.PictureData.connect(self._decoded)
+        self.picload.setPara(
+            (size.width(), size.height(), 1, 1, False, 1, "#00000000"))
+        return self.picload.startDecode(path) == 0
+
+    def _decoded(self, info=None):
+        pixmap = self.picload.getData() if self.picload else None
+        if pixmap is not None and self["image"].instance:
+            self["image"].instance.setPixmap(pixmap)
+            self["image"].show()
+
+
+class SplashScreen(PictureMixin, Screen):
     screen_width = getDesktop(0).size().width()
     if screen_width == 2560:
         skin = """
@@ -561,144 +267,44 @@ class SplashScreen(Screen):
                 "cancel": self.close
             }, -1
         )
+        self.opened = False
+        self.gone = False
+        self.onClose.append(self._mark_closed)
         self.onLayoutFinish.append(self.start_loading)
 
-    def start_loading(self):
-        """
-        Kick off a background thread to load today's APOD.
-        Validates API key before proceeding.
-        """
-        api_key = config.plugins.apod.api_key.value
-        if not api_key or api_key == "DEMO_KEY":
-            self.session.openWithCallback(
-                self.close,
-                MessageBox,
-                _("Invalid API Key! Please configure a valid NASA API key."),
-                MessageBox.TYPE_ERROR
-            )
-            return
+    def _mark_closed(self):
+        self.gone = True
 
-        threads.deferToThread(self.load_apod).addCallback(self.show_image)
+    def start_loading(self):
+        """Today's picture, loaded in background: no API key needed"""
+        threads.deferToThread(self.load_apod).addCallbacks(
+            self.show_image, self.load_failed)
 
     def load_apod(self):
-        try:
-            api_key = config.plugins.apod.api_key.value
-            url = "https://api.nasa.gov/planetary/apod?api_key={}".format(
-                api_key)
-            response = requests.get(url, timeout=10)
-            data = response.json()
+        data = nasa.latest()
+        logger.info("Today's APOD: {}".format(data["title"]))
+        return data["title"], nasa.picture(data)
 
-            logger.info(
-                "APOD API response: {}".format(
-                    data.get(
-                        "title",
-                        "No title")))
-
-            if data.get("media_type") != "image":
-                raise ValueError("Today's APOD is not an image")
-
-            img_url = data.get("url")
-            if img_url.lower().endswith(('.tif', '.tiff')):
-                img_url = data.get("url")
-            logger.info("Image URL: {}".format(img_url))
-
-            # Download image
-            img_response = requests.get(img_url, stream=True, timeout=15)
-            img_response.raise_for_status()
-
-            # Save with correct extension from URL
-            parsed_url = urlparse(img_url)
-            file_ext = splitext(parsed_url.path)[1].lower()
-
-            if file_ext in ['.jpg', '.jpeg']:
-                temp_path = TMP_IMG_JPG
-            elif file_ext == '.png':
-                temp_path = TMP_IMG_PNG
-            elif file_ext == '.gif':
-                temp_path = TMP_IMG_GIF
-            else:
-                temp_path = TMP_IMG_JPG  # default
-
-            logger.info("Saving to: {}".format(temp_path))
-
-            with open(temp_path, "wb") as f:
-                copyfileobj(img_response.raw, f)
-
-            logger.info(
-                "File saved, size: {} bytes".format(
-                    getsize(temp_path)))
-            return data
-
-        except Exception as e:
-            logger.exception("Error loading APOD: {}".format(e))
-            return None
-
-    def show_image(self, data):
-        if data is None:
+    def load_failed(self, failure):
+        logger.error("Splash: {}".format(failure))
+        if not self.gone:
             self["text"].setText(_("Failed to load APOD"))
             reactor.callLater(3, self.show_list)
+
+    def show_image(self, result):
+        if self.gone:
             return
-
-        self["text"].setText(data.get("title", ""))
-
-        # List all files in the debug cache
-        try:
-            cache_files = listdir(CACHE_DIR)
-            logger.info("Files in cache: {}".format(cache_files))
-        except BaseException:
-            pass
-
-        image_path = None
-        for path in [TMP_IMG_JPG, TMP_IMG_PNG, TMP_IMG_GIF]:
-            if fileExists(path):
-                image_path = path
-                logger.info("Using image: {}".format(path))
-
-                size = getsize(path)
-                logger.info("File size: {} bytes".format(size))
-                break
-
-        if image_path:
-            try:
-                success = self["image"].instance.setPixmapFromFile(image_path)
-                logger.info("setPixmapFromFile result: {}".format(success))
-
-                if not success:
-                    pixmap = LoadPixmap(image_path)
-                    if pixmap:
-                        self["image"].instance.setPixmap(pixmap)
-                        logger.info("LoadPixmap successful")
-                    else:
-                        logger.error("Both methods failed")
-
-            except Exception as e:
-                logger.exception("Display error: {}".format(e))
-
+        title, path = result
+        self["text"].setText(title)
+        if not self.show_picture(path):
+            logger.error("Cannot show {}".format(path))
         reactor.callLater(3, self.show_list)
-
-    def _download_and_show(self, url):
-        """
-        Download a single image and display it immediately.
-        """
-        try:
-            logger.info("Downloading splash fallback from {}".format(url))
-            r = requests.get(url, timeout=10)
-            if r.status_code == 200:
-                with open(TMP_IMG_JPG, "wb") as f:
-                    f.write(r.content)
-                self["image"].instance.setPixmapFromFile(TMP_IMG_JPG)
-            else:
-                self["text"].setText(
-                    _("Failed to fetch image: HTTP {}").format(
-                        r.status_code))
-        except Exception as e:
-            logger.exception("Error downloading splash image {}".format(e))
-            self["text"].setText(
-                _("Error downloading image: {}").format(
-                    str(e)))
 
     def show_list(self):
         """Open the ArchiveScreen and close this splash."""
+        if self.opened or self.gone:
+            return
+        self.opened = True
         self.session.openWithCallback(self.close, ArchiveScreen)
 
 
@@ -707,8 +313,8 @@ class ArchiveScreen(Screen):
     if screen_width == 2560:
         skin = """
         <screen name="ArchiveScreen" position="center,center" size="2560,1440" flags="wfNoBorder">
-            <ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/back_2560x1440.jpg" position="0,0" size="2560,1440" alphatest="off" scale="1" zPosition="-3" cornerRadius="90" />
-            <ePixmap position="0,0" size="2560,1440" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/backgtr_2560x1440_archivescreen_flat.jpg" alphatest="off" scale="1" zPosition="-2" cornerRadius="90" />
+            <ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/back.png" position="0,0" size="2560,1440" alphatest="off" scale="1" zPosition="-3" cornerRadius="90" />
+            <ePixmap position="0,0" size="2560,1440" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/backgtr.png" alphatest="off" scale="1" zPosition="-2" cornerRadius="90" />
             <widget source="list" render="Listbox" position="12,118" size="2198,1184" transparent="1" itemHeight="120" enableWrapAround="1" scrollbarMode="showNever">
                 <convert type="TemplatedMultiContent">
                     {
@@ -751,7 +357,7 @@ class ArchiveScreen(Screen):
         skin = """
         <screen name="ArchiveScreen" position="center,center" size="1920,1080" flags="wfNoBorder">
             <ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/back.png" position="0,0" size="1920,1080" alphatest="off" scale="1" zPosition="-3" cornerRadius="45" />
-            <ePixmap position="0,0" size="1920,1080" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/backgtr_1920x1080_archivescreen_flat.jpg" alphatest="off" scale="1" zPosition="-2" cornerRadius="45" />
+            <ePixmap position="0,0" size="1920,1080" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/backgtr.png" alphatest="off" scale="1" zPosition="-2" cornerRadius="45" />
             <widget source="list" render="Listbox" position="9,89" size="1648,888" transparent="1" itemHeight="90" enableWrapAround="1" scrollbarMode="showNever">
                 <convert type="TemplatedMultiContent">
                     {
@@ -793,8 +399,8 @@ class ArchiveScreen(Screen):
     else:  # HD 1280x720
         skin = """
         <screen name="ArchiveScreen" position="center,center" size="1280,720" flags="wfNoBorder">
-            <ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/back_1280x720.jpg" position="0,0" size="1280,720" alphatest="off" scale="1" zPosition="-3" cornerRadius="30" />
-            <ePixmap position="0,0" size="1280,720" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/backgtr_1280x720_archivescreen_flat.jpg" alphatest="off" scale="1" zPosition="-2" cornerRadius="30" />
+            <ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/back.png" position="0,0" size="1280,720" alphatest="off" scale="1" zPosition="-3" cornerRadius="30" />
+            <ePixmap position="0,0" size="1280,720" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/backgtr.png" alphatest="off" scale="1" zPosition="-2" cornerRadius="30" />
             <widget source="list" render="Listbox" position="6,59" size="1099,592" transparent="1" itemHeight="60" enableWrapAround="1" scrollbarMode="showNever">
                 <convert type="TemplatedMultiContent">
                     {
@@ -839,8 +445,10 @@ class ArchiveScreen(Screen):
         self["status"] = Label(_("Loading..."))
         self["title"] = Label(title_plug)
         self.search_active = False
-        self.shown = False
+        self.gone = False
+        self.onClose.append(self._mark_closed)
         self.raw_data = []
+        self.view_data = []     # the entries of the list, in its order
         self.icons = {
             "image": self.load_pixmap("icon_image.png"),
             "video": self.load_pixmap("icon_video.png"),
@@ -860,6 +468,10 @@ class ArchiveScreen(Screen):
             }, -1)
 
         self.onLayoutFinish.append(self.start_loading)
+        self.onLayoutFinish.append(UpdateNotifier(self).start)
+
+    def _mark_closed(self):
+        self.gone = True
 
     def load_pixmap(self, filename):
         """
@@ -886,18 +498,7 @@ class ArchiveScreen(Screen):
             return None
 
     def start_loading(self):
-        """
-        Start fetching data - clear cache first for fresh data
-        """
-        logger.info("=== ARCHIVE SCREEN - CLEARING CACHE ===")
-        logger.info("=== TESTING API KEY ===")
-        try:
-            if exists(TMP_JSON):
-                remove(TMP_JSON)
-                logger.info("Cleared old cache file")
-        except BaseException:
-            pass
-
+        """Load the list in background"""
         self["status"].setText(_("Loading fresh APOD data..."))
         threads.deferToThread(self.fetch_data).addCallbacks(
             self.on_data_fetched,
@@ -905,63 +506,30 @@ class ArchiveScreen(Screen):
         )
 
     def fetch_data(self):
-        """Fetch APOD entries: random or recent date range."""
-        try:
-            count = int(config.plugins.apod.count.value)
-            api_key = config.plugins.apod.api_key.value
-            fetch_mode = config.plugins.apod.fetch_mode.value
-
-            if not APIKeyManager.is_valid_api_key(api_key):
-                logger.error("Invalid API key")
-                return []
-
-            url = "https://api.nasa.gov/planetary/apod"
-            params = {'api_key': api_key}
-
-            if fetch_mode == "random":
-                params['count'] = count
-                logger.info(f"Fetching {count} random APODs")
-            else:   # modalità "recent"
-                # Limita a max 365 giorni per evitare timeout (puoi aumentare)
-                days = min(count, 365)
-                today = date.today()
-                start_date = today - timedelta(days=days)
-                params['start_date'] = start_date.strftime('%Y-%m-%d')
-                params['end_date'] = today.strftime('%Y-%m-%d')
-                logger.info(
-                    f"Fetching APODs from {params['start_date']} "
-                    f"to {params['end_date']}"
-                )
-
-            response = requests.get(url, params=params, timeout=30)
-            logger.info(f"Response status: {response.status_code}")
-
-            if response.status_code == 200:
-                data = response.json()
-                logger.info(f"Received {len(data)} entries")
-                # Salva in cache
-                with open(TMP_JSON, 'w') as f:
-                    json_dump(data, f)
-                return data
-            else:
-                logger.error(
-                    f"API error {response.status_code}: {response.text[:200]}")
-                return []
-
-        except Exception as e:
-            logger.exception(f"Fetch data exception: {e}")
-            return []
+        """APOD entries: random or the most recent ones."""
+        count = int(config.plugins.apod.count.value)
+        if config.plugins.apod.fetch_mode.value == "random":
+            data = nasa.random(count)
+        else:
+            data = nasa.recent(count)
+        logger.info("Received {} entries".format(len(data)))
+        if not data:
+            raise ValueError("empty list")
+        with open(TMP_JSON, 'w') as f:
+            json_dump(data, f)
+        return data
 
     def on_data_fetched(self, data):
         """
         Called once fresh data is fetched.
         """
-        logger.info("=== FRESH DATA FETCHED ===")
+        if self.gone:
+            return
         logger.info("Data length: {}".format(len(data) if data else 0))
 
         if not data:
             logger.warning("No fresh data received")
-            self["status"].setText(_("No data available. Check API key."))
+            self["status"].setText(_("Error loading data. Try later."))
             self["list"].setList([])
             return
 
@@ -973,7 +541,6 @@ class ArchiveScreen(Screen):
         """Handle errors in data fetching"""
         logger.error("=== DATA ERROR ===")
         logger.error("Error: {}".format(failure))
-        self["status"].setText(_("Error loading data"))
         # Prova a caricare dalla cache
         cached_data = self.load_cached_data()
         self.on_data_fetched(cached_data)
@@ -1009,13 +576,14 @@ class ArchiveScreen(Screen):
             elif sort_order == "Descending":
                 data.sort(key=lambda x: x.get("date", ""), reverse=True)
 
+            self.view_data = data
             list_items = []
             for item in data:
                 try:
                     media_type = item.get("media_type", "image")
                     url = item.get("url", "")
 
-                    if url.lower().endswith(".gif"):
+                    if item.get("hdurl", "").lower().endswith(".gif"):
                         icon_type = "gif"
                     elif media_type == "video":
                         icon_type = "video"
@@ -1049,8 +617,9 @@ class ArchiveScreen(Screen):
         Opens the DetailScreen with the currently selected APOD entry.
         """
         selected_index = self["list"].getIndex()
-        if selected_index < len(self.raw_data):
-            entry = self.raw_data[selected_index]
+        if selected_index is not None and \
+                0 <= selected_index < len(self.view_data):
+            entry = self.view_data[selected_index]
             self.session.open(DetailScreen, entry)
 
     def show_info(self):
@@ -1058,8 +627,8 @@ class ArchiveScreen(Screen):
         Show a message box with the title and explanation of the selected APOD entry.
         """
         idx = self["list"].getIndex()
-        if 0 <= idx < len(self.raw_data):
-            entry = self.raw_data[idx]
+        if idx is not None and 0 <= idx < len(self.view_data):
+            entry = self.view_data[idx]
             title = entry.get("title", "No Title")
             explanation = entry.get("explanation", "No Description")
             # Translate title and explanation
@@ -1129,14 +698,14 @@ class ArchiveScreen(Screen):
         """Remove temporary cache directory if it exists."""
         try:
             for f in listdir(CACHE_DIR):
-                if f.startswith("apod_vid_") or f.startswith("apod_aud_"):
+                if f.startswith("pic_"):
                     remove(join(CACHE_DIR, f))
             logger.info("Cleaned media cache")
         except Exception as e:
             logger.exception("Cache cleanup error: {}".format(e))
 
 
-class DetailScreen(Screen):
+class DetailScreen(PictureMixin, Screen):
     screen_width = getDesktop(0).size().width()
     if screen_width == 2560:
         skin = """
@@ -1196,217 +765,106 @@ class DetailScreen(Screen):
             }, -1
         )
 
-        # If essential fields are missing (e.g. from scraping), fetch them
-        if 'explanation' not in self.data or 'url' not in self.data or 'media_type' not in self.data:
-            self.fetch_missing_data()
-        else:
-            self.onLayoutFinish.append(self.load_media)
-
-    def fetch_missing_data(self):
-        """Fetch missing explanation, URL, media_type from the individual APOD page using parse_apod."""
-        try:
-            # page_url = self.data.get('page_url')
-            date_str = self.data.get('date')
-            if not date_str:
-                logger.error("No date or page_url to fetch missing data")
-                self.onLayoutFinish.append(self.load_media)
-                return
-
-            # Parse date string to date object
-            try:
-                if '-' in date_str:
-                    dt = datetime.datetime.strptime(
-                        date_str, "%Y-%m-%d").date()
-                else:
-                    dt = datetime.datetime.strptime(
-                        date_str, "%Y %B %d").date()
-            except BaseException:
-                logger.error(f"Unable to parse date: {date_str}")
-                self.onLayoutFinish.append(self.load_media)
-                return
-
-            full_data = parse_apod(
-                dt, use_default_today_date=False, thumbs=False)
-            if full_data:
-                self.data.update(full_data)
-                if 'explanation' in full_data:
-                    self.data['explanation_translated'] = trans(
-                        full_data['explanation'])
-                logger.info(f"Fetched missing data for {date_str}")
-            else:
-                # Fallback dummy data
-                self.data['explanation'] = "No description available"
-                self.data['media_type'] = 'image'
-                self.data['url'] = ''
-        except Exception as e:
-            logger.exception(f"Error fetching missing data: {e}")
-            self.data['explanation'] = "Error loading details"
-            self.data['media_type'] = 'image'
-            self.data['url'] = ''
-        finally:
-            self.onLayoutFinish.append(self.load_media)
+        self.onLayoutFinish.append(self.load_media)
 
     def load_media(self):
-        """Branch: image, video, or GIF."""
+        """Picture, text and address of the video, loaded in background"""
+        self["description"].setText(_("Loading image..."))
+        threads.deferToThread(self.load_all).addCallbacks(
+            self.show_all, self.handle_error)
+
+    def load_all(self):
+        data = self.data
+        if not data.get("complete"):
+            try:
+                data = nasa.entry(data["date"])
+                self.data.update(data)
+            except Exception as e:
+                logger.error("Entry {}: {}".format(self.data["date"], e))
+        text = self.data.get("explanation_translated")
+        if not text:
+            text = trans(self.data.get("explanation", ""))
+            self.data["explanation_translated"] = text
+        path = None
+        try:
+            path = nasa.picture(self.data)
+        except Exception as e:
+            logger.error("Picture {}: {}".format(self.data["date"], e))
+        return path, text
+
+    def show_all(self, result):
         if not self.active:
             return
-
-        mt = self.data.get("media_type", "image")
-        if mt == "image":
-            self.load_image()
-        elif mt == "video":
-            self["description"].setText(trans("Press OK to play video"))
-        elif mt == "gif":
-            url = self.data.get("hdurl") or self.data.get("url")
-            self.show_animated_gif(url)
-        else:
-            explanation = self.data.get(
-                "explanation_translated") or self.data.get("explanation", "")
-            if explanation and not self.data.get("explanation_translated"):
-                explanation = trans(explanation)
-                self.data['explanation_translated'] = explanation
-            self["description"].setText(explanation)
-
-    def load_image(self, url=None, force=False):
-        """Download and display the image."""
-        self["description"].setText(trans("Loading image..."))
-        if not url:
-            url = self.data.get("hdurl") or self.data.get("url")
-            if not url:
-                self["description"].setText(trans("No image URL available"))
-                return
-
-        if not force:
-            parsed_url = urlparse(url)
-            file_ext = splitext(parsed_url.path)[1].lower() or ".jpg"
-            filename = "{}{}".format(self.data['date'], file_ext)
-            local_path = join(CACHE_DIR, filename)
-
-            if exists(local_path):
-                self.update_image(local_path)
-                return
-
-        self.download_image(url, local_path if not force else None)
-
-    def download_image(self, url, local_path=None):
-        """Download image using downloadPage."""
-        try:
-            if not local_path:
-                parsed_url = urlparse(url)
-                file_ext = splitext(parsed_url.path)[1].lower() or ".jpg"
-                filename = "{}{}".format(self.data['date'], file_ext)
-                local_path = join(CACHE_DIR, filename)
-            logger.info("Downloading image: {}".format(url))
-            downloadPage(
-                url.encode('utf-8'),
-                local_path
-            ).addCallbacks(
-                lambda result: self.update_image(local_path),
-                lambda failure: self.handle_download_error(failure, url)
-            )
-        except Exception as e:
-            logger.error("Download error: {}".format(e))
-            self.handle_download_error(e, url)
-
-    def update_image(self, path):
-        """Display the image and set the translated explanation."""
-        if exists(path):
-            try:
-                self["image"].instance.setPixmapFromFile(path)
-                explanation = self.data.get(
-                    "explanation_translated") or self.data.get("explanation", "")
-                if explanation and not self.data.get("explanation_translated"):
-                    explanation = trans(explanation)
-                    self.data['explanation_translated'] = explanation
-                self["description"].setText(explanation)
-                logger.info("Image displayed: {}".format(path))
-            except Exception as e:
-                logger.error("Failed to display image: {}".format(e))
-                self["description"].setText(trans("Error displaying image"))
-        else:
-            logger.warning("Image file not found: {}".format(path))
-            self["description"].setText(trans("Image not available"))
-
-    def handle_download_error(self, error, url):
-        logger.error("Download failed for {}: {}".format(url, error))
-        self["description"].setText(trans("Failed to download image"))
+        path, text = result
+        if self.data.get("media_type") == "video":
+            text = _("Press OK to play video") + "\n" + text
+        elif path is None:
+            text = _("Image not available") + "\n" + text
+        self["description"].setText(text)
+        if path:
+            self.show_picture(path)
 
     def on_ok(self):
         if not self.active:
             return
-        mt = self.data.get("media_type", "image")
-        if mt == "video":
+        if self.data.get("media_type") == "video":
             self.play_video()
-        elif mt == "gif":
-            url = self.data.get("hdurl") or self.data.get("url")
-            self.show_animated_gif(url)
-        elif mt == "image":
-            lowres_url = self.data.get("url")
-            self.load_image(lowres_url, force=True)
         else:
-            self.close()
+            self.load_media()
 
     def play_video(self):
-        url = self.data.get("url", "")
+        url = self.data.get("video", "")
         logger.info("Playing video: {}".format(url))
-        m = search(r"(?:v=|youtu\.be/|embed/)([\w-]+)", url)
-        if not m:
+        if url.split("?")[0].lower().endswith((".mp4", ".webm", ".mov", ".m4v")):
+            self.open_player(url)
+            return
+        found = search(r"(?:v=|youtu\.be/|embed/)([\w-]+)", url)
+        if not found:
             self.session.open(
                 MessageBox,
-                trans("Unsupported video URL"),
-                MessageBox.TYPE_INFO)
+                _("Unsupported video URL"),
+                MessageBox.TYPE_INFO,
+                timeout=5)
             return
-        vid = m.group(1)
+        self["description"].setText(_("Loading..."))
+        threads.deferToThread(self.find_stream, found.group(1)).addCallbacks(
+            self.open_youtube, self.video_error)
+
+    @staticmethod
+    def find_stream(video):
         try:
-            from youtube_dl import YoutubeDL
+            from yt_dlp import YoutubeDL
         except ImportError:
-            self.session.open(
-                MessageBox,
-                trans('Please install "YoutubeDL" plugin!'),
-                MessageBox.TYPE_ERROR)
-            return
-        try:
-            yt_url = 'https://www.youtube.com/watch?v={}'.format(vid)
-            ydl_opts = {'format': 'best'}
-            ydl = YoutubeDL(ydl_opts)
-            ydl.add_default_info_extractors()
-            result = ydl.extract_info(yt_url, download=False)
-            video_url = result.get('url', yt_url) if result else yt_url
-            stream = eServiceReference(4097, 0, video_url)
-            stream.setName(self.data.get('title', 'APOD Video'))
-            self.session.open(MoviePlayer, stream)
-        except Exception as e:
-            logger.error("Video playback error: {}".format(e))
-            self.session.open(
-                MessageBox,
-                trans("Video playback failed"),
-                MessageBox.TYPE_INFO)
+            from youtube_dl import YoutubeDL
+        with YoutubeDL({"format": "best", "quiet": True}) as ydl:
+            return ydl.extract_info(
+                "https://www.youtube.com/watch?v=" + video,
+                download=False)["url"]
 
-    def show_animated_gif(self, url):
-        try:
-            from enigma import ePicLoad
-            self.picload = ePicLoad()
-            self.picload.setPara(
-                (
-                    self["image"].instance.size().width(),
-                    self["image"].instance.size().height(),
-                    1, 1, 0, 0, '#00000000'
-                )
-            )
-            self.picload.startDecode(url)
-            self.gif_timer = eTimer()
-            self.gif_timer.callback.append(self.check_gif_status)
-            self.gif_timer.start(100)
-        except Exception as e:
-            logger.error("GIF error: " + str(e))
+    def open_youtube(self, url):
+        if self.active:
+            self.restore_text()
+            self.open_player(url)
 
-    def check_gif_status(self):
-        picture = self.picload.getData() if self.picload else None
-        if picture is None:
+    def restore_text(self):
+        self["description"].setText(
+            _("Press OK to play video") + "\n" +
+            self.data.get("explanation_translated", ""))
+
+    def open_player(self, url):
+        stream = eServiceReference(4097, 0, url)
+        stream.setName(self.data.get("title", "APOD Video"))
+        self.session.open(MoviePlayer, stream)
+
+    def video_error(self, failure):
+        logger.error("Video playback error: {}".format(failure))
+        if not self.active:
             return
-        # decoded once: setting it again every 100 ms redrew the whole screen
-        self.gif_timer.stop()
-        self["image"].instance.setPixmap(picture)
+        self.restore_text()
+        text = _("Video playback failed")
+        if failure.check(ImportError):
+            text = _('Please install "YoutubeDL" plugin!')
+        self.session.open(MessageBox, text, MessageBox.TYPE_ERROR, timeout=8)
 
     def show_info(self):
         title = self.translated_title or trans(
@@ -1417,64 +875,20 @@ class DetailScreen(Screen):
         self.session.open(MessageBox, msg, MessageBox.TYPE_INFO)
 
     def handle_error(self, failure):
-        logger.error("Error downloading image: {}".format(failure))
-        self["description"].setText(trans("Failed to load image."))
+        logger.error("Error loading entry: {}".format(failure))
+        if self.active:
+            self["description"].setText(_("Failed to load image."))
 
     def close(self):
         self.active = False
-        if hasattr(self, 'picload'):
-            self.picload = None
-        if hasattr(self, 'gif_timer'):
-            self.gif_timer.stop()
+        self.picload = None
         Screen.close(self)
-
-
-def debug_api_key_status():
-    """Log dello stato della API key per debug"""
-    api_key = config.plugins.apod.api_key.value
-    logger.info("=== API KEY DEBUG ===")
-    logger.info("API Key from config: {}".format(api_key))
-    logger.info("API Key length: {}".format(len(api_key) if api_key else 0))
-    logger.info("API Key is DEMO_KEY: {}".format(api_key == "DEMO_KEY"))
-    logger.info("=== END DEBUG ===")
-
-
-def check_api_key_locations():
-    """Check all possible API key locations"""
-    possible_paths = [
-        api_key_file,
-        api_key_file2,
-        join(plugin_path, 'apod_api_key'),
-        '/usr/lib/enigma2/python/Plugins/Extensions/apod/apod_api_key'
-    ]
-
-    logger.info("=== API KEY LOCATION CHECK ===")
-    for path in possible_paths:
-        exists_flag = "EXISTS" if exists(path) else "MISSING"
-        logger.info("{} - {}".format(path, exists_flag))
-    logger.info("=== END LOCATION CHECK ===")
 
 
 def main(session, **kwargs):
     """Main entry point"""
     logger.info("=== APOD PLUGIN START ===")
-    key_loaded = APIKeyManager.load_apikey_from_file()
-    api_key = config.plugins.apod.api_key.value
-    is_valid = APIKeyManager.is_valid_api_key(api_key)
-
-    logger.info("Key loaded from file: {}".format(key_loaded))
-    logger.info("Final API key: {}".format(api_key))
-    logger.info(
-        "Final API key length: {}".format(
-            len(api_key) if api_key else 0))
-    logger.info("Is valid: {}".format(is_valid))
-
-    if is_valid:
-        logger.info("Opening SplashScreen")
-        session.open(SplashScreen)
-    else:
-        logger.info("Opening APODConfigScreen")
-        session.open(APODConfigScreen)
+    session.open(SplashScreen)
 
 
 def plugins(**kwargs):
