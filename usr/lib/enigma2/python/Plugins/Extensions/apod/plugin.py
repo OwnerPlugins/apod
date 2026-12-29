@@ -448,7 +448,7 @@ class APODConfigScreen(ConfigListScreen, Screen):
     if screen_width == 2560:
         skin = """
         <screen name="APODConfigScreen" position="center,center" size="2560,1440" title="APOD Plugin Settings" flags="wfNoBorder">
-            <ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/back.png" position="0,0" size="2560,1440" alphatest="blend" zPosition="-1" />
+            <ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/back_2560x1440.jpg" position="0,0" size="2560,1440" alphatest="off" zPosition="-1" />
             <widget name="config" position="100,200" size="2360,1000" itemHeight="90" scrollbarMode="showOnDemand" />
             <widget name="key_green" position="500,1240" size="500,100" font="Regular;60" halign="center" valign="center" backgroundColor="#008000" />
             <widget name="key_red" position="1400,1240" size="500,100" font="Regular;60" halign="center" valign="center" backgroundColor="#FF0000" />
@@ -457,7 +457,7 @@ class APODConfigScreen(ConfigListScreen, Screen):
     elif screen_width == 1920:
         skin = """
         <screen name="APODConfigScreen" position="center,center" size="1920,1080" title="APOD Plugin Settings" flags="wfNoBorder">
-            <ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/back.png" position="0,0" size="1920,1080" alphatest="blend" zPosition="-1" />
+            <ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/back.png" position="0,0" size="1920,1080" alphatest="off" zPosition="-1" />
             <widget name="config" position="75,150" size="1770,750" itemHeight="68" scrollbarMode="showOnDemand" />
             <widget name="key_green" position="375,930" size="375,75" font="Regular;45" halign="center" valign="center" backgroundColor="#008000" />
             <widget name="key_red" position="1050,930" size="375,75" font="Regular;45" halign="center" valign="center" backgroundColor="#FF0000" />
@@ -466,7 +466,7 @@ class APODConfigScreen(ConfigListScreen, Screen):
     else:  # HD 1280x720
         skin = """
         <screen name="APODConfigScreen" position="center,center" size="1280,720" title="APOD Plugin Settings" flags="wfNoBorder">
-            <ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/back.png" position="0,0" size="1280,720" alphatest="blend" zPosition="-1" />
+            <ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/back_1280x720.jpg" position="0,0" size="1280,720" alphatest="off" zPosition="-1" />
             <widget name="config" position="50,100" size="1180,500" itemHeight="45" scrollbarMode="showOnDemand" />
             <widget name="key_green" position="250,620" size="250,50" font="Regular;30" halign="center" valign="center" backgroundColor="#008000" />
             <widget name="key_red" position="700,620" size="250,50" font="Regular;30" halign="center" valign="center" backgroundColor="#FF0000" />
@@ -707,8 +707,8 @@ class ArchiveScreen(Screen):
     if screen_width == 2560:
         skin = """
         <screen name="ArchiveScreen" position="center,center" size="2560,1440" flags="wfNoBorder">
-            <ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/back.png" position="0,0" size="2560,1440" alphatest="blend" scale="1" zPosition="-3" cornerRadius="90" />
-            <ePixmap position="0,0" size="2560,1440" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/backgtr.png" alphatest="blend" scale="1" zPosition="-2" cornerRadius="90" />
+            <ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/back_2560x1440.jpg" position="0,0" size="2560,1440" alphatest="off" scale="1" zPosition="-3" cornerRadius="90" />
+            <ePixmap position="0,0" size="2560,1440" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/backgtr_2560x1440_archivescreen_flat.jpg" alphatest="off" scale="1" zPosition="-2" cornerRadius="90" />
             <widget source="list" render="Listbox" position="12,118" size="2198,1184" transparent="1" itemHeight="120" enableWrapAround="1" scrollbarMode="showNever">
                 <convert type="TemplatedMultiContent">
                     {
@@ -750,8 +750,8 @@ class ArchiveScreen(Screen):
     elif screen_width == 1920:
         skin = """
         <screen name="ArchiveScreen" position="center,center" size="1920,1080" flags="wfNoBorder">
-            <ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/back.png" position="0,0" size="1920,1080" alphatest="blend" scale="1" zPosition="-3" cornerRadius="45" />
-            <ePixmap position="0,0" size="1920,1080" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/backgtr.png" alphatest="blend" scale="1" zPosition="-2" cornerRadius="45" />
+            <ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/back.png" position="0,0" size="1920,1080" alphatest="off" scale="1" zPosition="-3" cornerRadius="45" />
+            <ePixmap position="0,0" size="1920,1080" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/backgtr_1920x1080_archivescreen_flat.jpg" alphatest="off" scale="1" zPosition="-2" cornerRadius="45" />
             <widget source="list" render="Listbox" position="9,89" size="1648,888" transparent="1" itemHeight="90" enableWrapAround="1" scrollbarMode="showNever">
                 <convert type="TemplatedMultiContent">
                     {
@@ -793,8 +793,8 @@ class ArchiveScreen(Screen):
     else:  # HD 1280x720
         skin = """
         <screen name="ArchiveScreen" position="center,center" size="1280,720" flags="wfNoBorder">
-            <ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/back.png" position="0,0" size="1280,720" alphatest="blend" scale="1" zPosition="-3" cornerRadius="30" />
-            <ePixmap position="0,0" size="1280,720" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/backgtr.png" alphatest="blend" scale="1" zPosition="-2" cornerRadius="30" />
+            <ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/back_1280x720.jpg" position="0,0" size="1280,720" alphatest="off" scale="1" zPosition="-3" cornerRadius="30" />
+            <ePixmap position="0,0" size="1280,720" pixmap="/usr/lib/enigma2/python/Plugins/Extensions/apod/res/icons/backgtr_1280x720_archivescreen_flat.jpg" alphatest="off" scale="1" zPosition="-2" cornerRadius="30" />
             <widget source="list" render="Listbox" position="6,59" size="1099,592" transparent="1" itemHeight="60" enableWrapAround="1" scrollbarMode="showNever">
                 <convert type="TemplatedMultiContent">
                     {
@@ -1401,9 +1401,12 @@ class DetailScreen(Screen):
             logger.error("GIF error: " + str(e))
 
     def check_gif_status(self):
-        if self.picload.getData() is None:
+        picture = self.picload.getData() if self.picload else None
+        if picture is None:
             return
-        self["image"].instance.setPixmap(self.picload.getData())
+        # decoded once: setting it again every 100 ms redrew the whole screen
+        self.gif_timer.stop()
+        self["image"].instance.setPixmap(picture)
 
     def show_info(self):
         title = self.translated_title or trans(

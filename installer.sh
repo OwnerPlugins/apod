@@ -1,8 +1,8 @@
 #!/bin/bash
 ## setup command=wget -q --no-check-certificate https://raw.githubusercontent.com/Belfagor2005/apod/main/installer.sh -O - | /bin/sh
 
-version='2.2'
-changelog='Screen recoded and fix'
+version='2.3'
+changelog='Fixed flickering on OpenPLi: opaque backgrounds already in the right size'
 TMPPATH=/tmp/apod-install
 FILEPATH=/tmp/apod-main.tar.gz
 
