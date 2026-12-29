@@ -54,13 +54,13 @@ msgid "Invalid API Key! Please configure a valid NASA API key."
 msgstr "Nieprawidłowy klucz API! Skonfiguruj prawidłowy klucz API NASA."
 
 msgid "Loading Astronomy Picture of the Day..."
-msgstr "Ładowanie astronomicznego zdjęcia dnia..."
+msgstr "Ładowanie Astronomicznego Zdjęcia Dnia..."
 
 msgid "Loading fresh APOD data..."
 msgstr "Ładowanie świeżych danych APOD..."
 
 msgid "Loading..."
-msgstr "Załadunek..."
+msgstr "Ładowanie..."
 
 msgid "NASA API Key:"
 msgstr "Klucz API NASA:"
@@ -69,7 +69,7 @@ msgid "No data available. Check API key."
 msgstr "Brak dostępnych danych. Sprawdź klucz API."
 
 msgid "Number of APODs to fetch:"
-msgstr "Liczba APODów do pobrania:"
+msgstr "Ilość APOD do pobrania:"
 
 msgid "Random"
 msgstr "losowy"
@@ -78,7 +78,7 @@ msgid "Recent (date range)"
 msgstr "Najnowsze (zakres dat)"
 
 msgid "Save"
-msgstr "Ratować"
+msgstr "Zapisz"
 
 msgid "Search results: {}"
 msgstr "Wyniki wyszukiwania: {}"
@@ -87,16 +87,25 @@ msgid "Search..."
 msgstr "Szukaj..."
 
 msgid "Sort order:"
-msgstr "Kolejność sortowania:"
+msgstr "Sortowanie:"
+
+msgid "Failed to load image."
+msgstr "Nie udało się załadować obrazu."
+
+msgid "Press OK to play video"
+msgstr "Wciśnij OK, aby odtworzyć wideo"
+
+msgid "Unsupported video URL"
+msgstr "Nieobsługiwany adres URL wideo"
+
+msgid "Video playback failed"
+msgstr "Odtwarzanie wideo nie powiodło się"
 
 #~ msgid "Error displaying image"
 #~ msgstr "Błąd podczas wyświetlania obrazu"
 
 #~ msgid "Failed to download image"
 #~ msgstr "Nie udało się pobrać obrazu"
-
-#~ msgid "Failed to load image."
-#~ msgstr "Nie udało się załadować obrazu."
 
 #~ msgid "Image not available"
 #~ msgstr "Obraz niedostępny"
@@ -106,12 +115,3 @@ msgstr "Kolejność sortowania:"
 
 #~ msgid "No image URL available"
 #~ msgstr "Brak adresu URL obrazu"
-
-#~ msgid "Press OK to play video"
-#~ msgstr "Naciśnij OK, aby odtworzyć wideo"
-
-#~ msgid "Unsupported video URL"
-#~ msgstr "Nieobsługiwany adres URL filmu"
-
-#~ msgid "Video playback failed"
-#~ msgstr "Odtwarzanie wideo nie powiodło się"

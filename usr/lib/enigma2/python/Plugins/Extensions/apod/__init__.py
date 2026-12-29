@@ -14,7 +14,7 @@ DEBUG = True
 SYSTEM_DIR = '/etc/enigma2/apod'
 
 PluginLanguageDomain = 'apod'
-PluginLanguagePath = 'Extensions/apod/res/locale'
+PluginLanguagePath = 'Extensions/apod/locale'
 plugin_path = '/usr/lib/enigma2/python/Plugins/Extensions/apod'
 HEADERS = {
     "User-Agent": (
