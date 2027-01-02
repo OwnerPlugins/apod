@@ -815,7 +815,8 @@ class DetailScreen(PictureMixin, Screen):
     def play_video(self):
         url = self.data.get("video", "")
         logger.info("Playing video: {}".format(url))
-        if url.split("?")[0].lower().endswith((".mp4", ".webm", ".mov", ".m4v")):
+        if url.split("?")[0].lower().endswith(
+                (".mp4", ".webm", ".mov", ".m4v")):
             self.open_player(url)
             return
         found = search(r"(?:v=|youtu\.be/|embed/)([\w-]+)", url)

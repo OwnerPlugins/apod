@@ -100,7 +100,8 @@ def _entries(url):
     data = json.loads(fetch(url).decode("utf-8", "replace"))
     if isinstance(data, dict):
         data = [data]
-    return [normalize(x) for x in data if isinstance(x, dict) and x.get("date")]
+    return [normalize(x)
+            for x in data if isinstance(x, dict) and x.get("date")]
 
 
 def entry(day):
